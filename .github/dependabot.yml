@@ -1,0 +1,22 @@
+# Weekly dependency update PRs. Minor and patch bumps are grouped into one PR
+# per ecosystem to keep the noise down; majors still arrive one at a time.
+# soroban-sdk majors track Stellar protocol upgrades, so read their release
+# notes before merging.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
