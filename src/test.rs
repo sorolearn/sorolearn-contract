@@ -168,8 +168,11 @@ fn mint_publishes_certificate_minted_event() {
             (
                 client.address.clone(),
                 (symbol_short!("mint"), &learner).into_val(&env),
-                Map::<Symbol, Val>::from_array(&env, [(symbol_short!("course"), course.into_val(&env))])
-                    .into_val(&env),
+                Map::<Symbol, Val>::from_array(
+                    &env,
+                    [(symbol_short!("course"), course.into_val(&env))]
+                )
+                .into_val(&env),
             ),
         ]
     );

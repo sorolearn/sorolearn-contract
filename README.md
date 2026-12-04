@@ -27,6 +27,8 @@ Requires Rust with the `wasm32v1-none` target, and the [`stellar` CLI](https://d
 ```bash
 rustup target add wasm32v1-none
 cargo test                      # run the test suite
+cargo fmt --check               # formatting (CI enforces this)
+cargo clippy --all-targets -- -D warnings   # lints (CI enforces this)
 cargo llvm-cov --summary-only   # coverage (requires: rustup component add llvm-tools-preview)
 stellar contract build          # build the wasm
 ```
