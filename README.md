@@ -20,6 +20,15 @@ Related repos:
 
 See [`src/lib.rs`](src/lib.rs) for the error codes and the certificate record's fields.
 
+## Storage lifetime
+
+Soroban archives ledger entries whose time-to-live (TTL) runs out, and an archived entry must be restored before it can be used again. The contract keeps its data live:
+
+- **Contract instance and code** (which hold the admin): every `initialize` and `mint_certificate` extends them to 30 days, once at least a day of TTL has been used.
+- **Certificates**: each one gets the network's maximum TTL when minted. If one is still archived eventually, the record isn't lost; it can be restored.
+
+The testnet deployment below predates this behavior, so its entries only get extended if someone does it by hand. `stellar contract extend` can do that for the instance, code and existing certificates without redeploying; see `stellar contract extend --help`.
+
 ## Build and test
 
 Requires Rust with the `wasm32v1-none` target, and the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli) for deploying.

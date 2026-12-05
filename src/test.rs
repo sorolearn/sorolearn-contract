@@ -1,7 +1,10 @@
 use super::*;
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
+    },
     vec, IntoVal, Map, Val,
 };
 
@@ -195,4 +198,65 @@ fn initialize_does_not_require_caller_auth() {
     client.initialize(&admin);
 
     assert!(client.try_initialize(&admin).is_err());
+}
+
+fn instance_ttl(env: &Env, client: &CertificateContractClient) -> u32 {
+    env.as_contract(&client.address, || env.storage().instance().get_ttl())
+}
+
+fn certificate_ttl(
+    env: &Env,
+    client: &CertificateContractClient,
+    learner: &Address,
+    course: &Symbol,
+) -> u32 {
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::Cert(learner.clone(), course.clone()))
+    })
+}
+
+fn advance_ledgers(env: &Env, ledgers: u32) {
+    env.ledger().with_mut(|li| li.sequence_number += ledgers);
+}
+
+#[test]
+fn initialize_extends_instance_ttl() {
+    let env = Env::default();
+    let (admin, client) = setup(&env);
+
+    client.initialize(&admin);
+
+    assert_eq!(instance_ttl(&env, &client), INSTANCE_EXTEND_TO);
+}
+
+#[test]
+fn mint_gives_the_certificate_the_maximum_ttl() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (admin, client) = setup(&env);
+    client.initialize(&admin);
+    let learner = Address::generate(&env);
+    let course = Symbol::new(&env, "beginner");
+
+    client.mint_certificate(&learner, &course);
+
+    let max_ttl = env.as_contract(&client.address, || env.storage().max_ttl());
+    assert_eq!(certificate_ttl(&env, &client, &learner, &course), max_ttl);
+}
+
+#[test]
+fn mint_tops_up_the_instance_ttl() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (admin, client) = setup(&env);
+    client.initialize(&admin);
+
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    assert!(instance_ttl(&env, &client) < INSTANCE_THRESHOLD);
+
+    client.mint_certificate(&Address::generate(&env), &Symbol::new(&env, "beginner"));
+
+    assert_eq!(instance_ttl(&env, &client), INSTANCE_EXTEND_TO);
 }

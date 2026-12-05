@@ -36,6 +36,23 @@ pub enum Error {
     AlreadyMinted = 3,
 }
 
+/// Ledgers per day, at Stellar's ~5 second ledger close time.
+const DAY_IN_LEDGERS: u32 = 17_280;
+
+/// How long the contract instance (which holds the admin) and its code stay
+/// live after each write. Without extensions they would be archived once the
+/// network's minimum TTL ran out, and every call would fail until someone
+/// restored them.
+const INSTANCE_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
+/// Only pay for an instance extension once a day's worth of TTL has been used.
+const INSTANCE_THRESHOLD: u32 = INSTANCE_EXTEND_TO - DAY_IN_LEDGERS;
+
+fn extend_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_EXTEND_TO);
+}
+
 #[contract]
 pub struct CertificateContract;
 
@@ -47,6 +64,7 @@ impl CertificateContract {
             return Err(Error::AlreadyInitialized);
         }
         env.storage().instance().set(&DataKey::Admin, &admin);
+        extend_instance(&env);
         Ok(())
     }
 
@@ -72,6 +90,14 @@ impl CertificateContract {
             issued_at: env.ledger().timestamp(),
         };
         env.storage().persistent().set(&key, &cert);
+        // A certificate is meant to last, so give it the longest TTL the
+        // network allows rather than the minimum a new entry gets. If it is
+        // still archived eventually, the record is kept and can be restored.
+        let max_ttl = env.storage().max_ttl();
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, max_ttl, max_ttl);
+        extend_instance(&env);
 
         CertificateMinted { learner, course }.publish(&env);
 
