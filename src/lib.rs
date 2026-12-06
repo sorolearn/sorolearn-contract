@@ -31,8 +31,8 @@ enum DataKey {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
-    AlreadyInitialized = 1,
-    NotInitialized = 2,
+    // Codes 1 and 2 belonged to the old initialize() flow and stay unused, so
+    // `Error(Contract, #3)` means the same thing on every deployment.
     AlreadyMinted = 3,
 }
 
@@ -58,14 +58,13 @@ pub struct CertificateContract;
 
 #[contractimpl]
 impl CertificateContract {
-    /// One-time setup: sets the admin address authorized to mint certificates.
-    pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
-        if env.storage().instance().has(&DataKey::Admin) {
-            return Err(Error::AlreadyInitialized);
-        }
+    /// Sets the admin address authorized to mint certificates. Runs once, in
+    /// the same transaction that deploys the contract, so there is no window
+    /// in which someone else could claim the admin role first. The host
+    /// rejects any later attempt to call it.
+    pub fn __constructor(env: Env, admin: Address) {
         env.storage().instance().set(&DataKey::Admin, &admin);
         extend_instance(&env);
-        Ok(())
     }
 
     /// Mint a completion certificate for `learner` on `course`. Requires the
@@ -76,7 +75,7 @@ impl CertificateContract {
             .storage()
             .instance()
             .get(&DataKey::Admin)
-            .ok_or(Error::NotInitialized)?;
+            .expect("the constructor sets the admin");
         admin.require_auth();
 
         let key = DataKey::Cert(learner.clone(), course.clone());

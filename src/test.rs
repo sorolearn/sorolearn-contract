@@ -5,23 +5,28 @@ use soroban_sdk::{
         storage::{Instance as _, Persistent as _},
         Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
     },
-    vec, IntoVal, Map, Val,
+    vec, IntoVal, InvokeError, Map, Val,
 };
 
 fn setup(env: &Env) -> (Address, CertificateContractClient<'_>) {
     let admin = Address::generate(env);
-    let contract_id = env.register(CertificateContract, ());
+    let contract_id = env.register(CertificateContract, (admin.clone(),));
     let client = CertificateContractClient::new(env, &contract_id);
     (admin, client)
 }
 
+fn stored_admin(env: &Env, client: &CertificateContractClient) -> Address {
+    env.as_contract(&client.address, || {
+        env.storage().instance().get(&DataKey::Admin).unwrap()
+    })
+}
+
 #[test]
-fn initialize_then_mint_and_query() {
+fn deploy_then_mint_and_query() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     let learner = Address::generate(&env);
     let course = Symbol::new(&env, "beginner");
@@ -38,30 +43,39 @@ fn initialize_then_mint_and_query() {
 }
 
 #[test]
-fn initialize_twice_fails() {
+fn deploy_sets_the_admin() {
     let env = Env::default();
-    env.mock_all_auths();
-
     let (admin, client) = setup(&env);
-    client.initialize(&admin);
 
-    let result = client.try_initialize(&admin);
-    assert_eq!(result, Err(Ok(Error::AlreadyInitialized)));
+    assert_eq!(stored_admin(&env, &client), admin);
 }
 
+/// The admin can't be replaced after deployment: the host refuses direct
+/// calls to the constructor, whoever makes them and whatever they authorize.
 #[test]
-fn mint_before_initialize_fails() {
+fn constructor_cannot_be_called_after_deploy() {
     let env = Env::default();
     env.mock_all_auths();
+    let (admin, client) = setup(&env);
+    let attacker = Address::generate(&env);
 
-    let contract_id = env.register(CertificateContract, ());
-    let client = CertificateContractClient::new(&env, &contract_id);
+    let result = env.try_invoke_contract::<(), Error>(
+        &client.address,
+        &Symbol::new(&env, "__constructor"),
+        vec![&env, attacker.into_val(&env)],
+    );
 
-    let learner = Address::generate(&env);
-    let course = Symbol::new(&env, "beginner");
+    assert_eq!(result, Err(Err(InvokeError::Abort)));
+    assert_eq!(stored_admin(&env, &client), admin);
+}
 
-    let result = client.try_mint_certificate(&learner, &course);
-    assert_eq!(result, Err(Ok(Error::NotInitialized)));
+/// There is no such thing as an admin-less deployment that someone could
+/// claim later: deploying without the admin argument fails outright.
+#[test]
+#[should_panic(expected = "constructor invocation has failed")]
+fn deploy_without_an_admin_fails() {
+    let env = Env::default();
+    env.register(CertificateContract, ());
 }
 
 #[test]
@@ -69,8 +83,7 @@ fn mint_twice_for_same_learner_and_course_fails() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     let learner = Address::generate(&env);
     let course = Symbol::new(&env, "beginner");
@@ -85,8 +98,7 @@ fn certificates_are_scoped_per_course() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     let learner = Address::generate(&env);
     let beginner = Symbol::new(&env, "beginner");
@@ -103,8 +115,7 @@ fn certificates_are_scoped_per_learner() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     let alice = Address::generate(&env);
     let bob = Address::generate(&env);
@@ -126,10 +137,8 @@ fn certificates_are_scoped_per_learner() {
 fn mint_requires_the_real_admin_not_just_any_authorized_caller() {
     let env = Env::default();
 
-    let admin = Address::generate(&env);
-    let contract_id = env.register(CertificateContract, ());
-    let client = CertificateContractClient::new(&env, &contract_id);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
+    let contract_id = client.address.clone();
 
     let impostor = Address::generate(&env);
     let learner = Address::generate(&env);
@@ -156,8 +165,7 @@ fn mint_publishes_certificate_minted_event() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     let learner = Address::generate(&env);
     let course = Symbol::new(&env, "beginner");
@@ -179,25 +187,6 @@ fn mint_publishes_certificate_minted_event() {
             ),
         ]
     );
-}
-
-/// Documents current behavior rather than asserting a requirement: anyone
-/// can call initialize() before it's been set, since it doesn't itself
-/// require auth. Safe in practice as long as deployment and initialization
-/// happen atomically (the standard pattern), but worth keeping visible —
-/// it's the kind of thing that stops being safe if that assumption changes.
-#[test]
-fn initialize_does_not_require_caller_auth() {
-    let env = Env::default();
-
-    let admin = Address::generate(&env);
-    let contract_id = env.register(CertificateContract, ());
-    let client = CertificateContractClient::new(&env, &contract_id);
-
-    // No mock_all_auths() and no mock_auths() at all — initialize succeeds anyway.
-    client.initialize(&admin);
-
-    assert!(client.try_initialize(&admin).is_err());
 }
 
 fn instance_ttl(env: &Env, client: &CertificateContractClient) -> u32 {
@@ -222,11 +211,9 @@ fn advance_ledgers(env: &Env, ledgers: u32) {
 }
 
 #[test]
-fn initialize_extends_instance_ttl() {
+fn deploy_extends_instance_ttl() {
     let env = Env::default();
-    let (admin, client) = setup(&env);
-
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     assert_eq!(instance_ttl(&env, &client), INSTANCE_EXTEND_TO);
 }
@@ -235,8 +222,7 @@ fn initialize_extends_instance_ttl() {
 fn mint_gives_the_certificate_the_maximum_ttl() {
     let env = Env::default();
     env.mock_all_auths();
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
     let learner = Address::generate(&env);
     let course = Symbol::new(&env, "beginner");
 
@@ -250,8 +236,7 @@ fn mint_gives_the_certificate_the_maximum_ttl() {
 fn mint_tops_up_the_instance_ttl() {
     let env = Env::default();
     env.mock_all_auths();
-    let (admin, client) = setup(&env);
-    client.initialize(&admin);
+    let (_admin, client) = setup(&env);
 
     advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
     assert!(instance_ttl(&env, &client) < INSTANCE_THRESHOLD);

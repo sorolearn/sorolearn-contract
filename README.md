@@ -13,10 +13,12 @@ Related repos:
 
 | Function | Who can call | What it does |
 | --- | --- | --- |
-| `initialize(admin)` | anyone, once | Sets the admin. Fails with `AlreadyInitialized` on a second call |
-| `mint_certificate(learner, course)` | admin only | Records a certificate. Fails with `AlreadyMinted` if one exists |
+| `__constructor(admin)` | runs once, at deploy | Sets the admin. The host rejects any later call |
+| `mint_certificate(learner, course)` | admin only | Records a certificate. Fails with `AlreadyMinted` (`Error(Contract, #3)`) if one exists |
 | `has_certificate(learner, course)` | anyone | Returns `true` if a certificate exists |
 | `get_certificate(learner, course)` | anyone | Returns the certificate record, if any |
+
+The admin is set in the same transaction that deploys the contract, so nobody can claim the role between deployment and setup. It can't be changed afterwards.
 
 See [`src/lib.rs`](src/lib.rs) for the error codes and the certificate record's fields.
 
@@ -24,7 +26,7 @@ See [`src/lib.rs`](src/lib.rs) for the error codes and the certificate record's 
 
 Soroban archives ledger entries whose time-to-live (TTL) runs out, and an archived entry must be restored before it can be used again. The contract keeps its data live:
 
-- **Contract instance and code** (which hold the admin): every `initialize` and `mint_certificate` extends them to 30 days, once at least a day of TTL has been used.
+- **Contract instance and code** (which hold the admin): deploying and every `mint_certificate` extend them to 30 days, once at least a day of TTL has been used.
 - **Certificates**: each one gets the network's maximum TTL when minted. If one is still archived eventually, the record isn't lost; it can be restored.
 
 The testnet deployment below predates this behavior, so its entries only get extended if someone does it by hand. `stellar contract extend` can do that for the instance, code and existing certificates without redeploying; see `stellar contract extend --help`.
@@ -42,11 +44,23 @@ cargo llvm-cov --summary-only   # coverage (requires: rustup component add llvm-
 stellar contract build          # build the wasm
 ```
 
+To deploy, pass the admin address as the constructor argument:
+
+```bash
+stellar contract deploy \
+  --wasm target/wasm32v1-none/release/certificate_contract.wasm \
+  --source-account <deployer> \
+  --network testnet \
+  -- --admin <ADMIN_ADDRESS>
+```
+
 Any change to `src/` should come with tests covering the new behavior. See [`src/test.rs`](src/test.rs) for the existing patterns, including auth-failure tests via `MockAuth`/`MockAuthInvoke` and event-payload assertions via `env.events().all()`.
 
 ## Deployed instances
 
 ### Testnet
+
+This deployment predates the constructor: it was deployed and then set up with a separate `initialize(admin)` call (already done, so its admin is fixed).
 
 - Contract ID: `CCVFIMTLHN2YFVKFITJYU4PWDIGNG2Q7AWWF4GPKBUBQOJEOGRDTIK5K`
 - Admin address: `GC3RLT4NG5FFNGHJO64FTQ3NF62FPIKHBSBTRLAJOSASAKBYZHWKIM5Z`
