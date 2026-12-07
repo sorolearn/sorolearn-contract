@@ -14,6 +14,7 @@ Related repos:
 | Function | Who can call | What it does |
 | --- | --- | --- |
 | `__constructor(admin)` | runs once, at deploy | Sets the admin. The host rejects any later call |
+| `upgrade(new_wasm_hash)` | admin only | Replaces the contract's code, keeping its address, admin and certificates |
 | `mint_certificate(learner, course)` | admin only | Records a certificate. Fails with `AlreadyMinted` (`Error(Contract, #3)`) if one exists |
 | `has_certificate(learner, course)` | anyone | Returns `true` if a certificate exists |
 | `get_certificate(learner, course)` | anyone | Returns the certificate record, if any |
@@ -54,6 +55,8 @@ stellar contract deploy \
   -- --admin <ADMIN_ADDRESS>
 ```
 
+`test_fixtures/certificate_contract.wasm` is a build of this contract that the upgrade tests install. Refresh it from `target/wasm32v1-none/release/` when the interface changes.
+
 Any change to `src/` should come with tests covering the new behavior. See [`src/test.rs`](src/test.rs) for the existing patterns, including auth-failure tests via `MockAuth`/`MockAuthInvoke` and event-payload assertions via `env.events().all()`.
 
 ## Deployed instances
@@ -69,7 +72,19 @@ This deployment predates the constructor: it was deployed and then set up with a
 
 ## Changing the deployed contract
 
-Merging a change here does not update what's on testnet. Deploying gives a new contract ID unless you upgrade in place, so any change to the deployed contract needs explicit discussion in the PR first. After deploying:
+Merging a change here does not update what's on testnet. Contracts deployed from this version on can be upgraded in place by the admin, keeping the same contract ID:
+
+```bash
+stellar contract build
+HASH=$(stellar contract upload --wasm target/wasm32v1-none/release/certificate_contract.wasm \
+  --source-account <admin> --network testnet)
+stellar contract invoke --id <CONTRACT_ID> --source-account <admin> --network testnet \
+  -- upgrade --new_wasm_hash "$HASH"
+```
+
+An upgrade must keep storage compatible: don't change the `DataKey` variants or the `Certificate` fields' meaning, or existing data becomes unreadable. The current testnet instance predates `upgrade`, so moving it to this version needs one last fresh deploy (new contract ID).
+
+Any change to the deployed contract needs explicit discussion in the PR first. After deploying or upgrading:
 
 1. Update the deployed-instance details above.
 2. If the public interface changed, regenerate the TypeScript client in sorolearn-backend (`src/certificate-client.ts`; see that repo's README).

@@ -266,3 +266,63 @@ fn certificate_records_when_it_was_issued() {
         })
     );
 }
+
+/// A build of this contract, used as the code to upgrade to. Refresh it with
+/// `stellar contract build` (or cargo build --target wasm32v1-none --release)
+/// and copy target/wasm32v1-none/release/certificate_contract.wasm here.
+const UPGRADE_WASM: &[u8] = include_bytes!("../test_fixtures/certificate_contract.wasm");
+
+#[test]
+fn admin_can_upgrade_and_keeps_address_and_certificates() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (admin, client) = setup(&env);
+    let learner = Address::generate(&env);
+    let course = Symbol::new(&env, "beginner");
+    client.mint_certificate(&learner, &course);
+
+    let new_hash = env.deployer().upload_contract_wasm(UPGRADE_WASM);
+    client.upgrade(&new_hash);
+
+    assert_eq!(
+        env.auths()[0].0,
+        admin,
+        "upgrade must be authorized by the admin"
+    );
+    // Same address, same storage, now running the uploaded code.
+    assert!(client.has_certificate(&learner, &course));
+    assert_eq!(stored_admin(&env, &client), admin);
+    client.mint_certificate(&Address::generate(&env), &course);
+}
+
+#[test]
+#[should_panic]
+fn upgrade_requires_the_admin() {
+    let env = Env::default();
+    let (_admin, client) = setup(&env);
+    let new_hash = env.deployer().upload_contract_wasm(UPGRADE_WASM);
+    let impostor = Address::generate(&env);
+
+    env.mock_auths(&[MockAuth {
+        address: &impostor,
+        invoke: &MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "upgrade",
+            args: (new_hash.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+
+    client.upgrade(&new_hash);
+}
+
+#[test]
+fn upgrade_to_unknown_code_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, client) = setup(&env);
+
+    let missing = BytesN::from_array(&env, &[7; 32]);
+
+    assert!(client.try_upgrade(&missing).is_err());
+}

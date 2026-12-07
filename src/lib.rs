@@ -1,7 +1,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, Address, Env, Symbol,
+    contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env,
+    Symbol,
 };
 
 #[contracttype]
@@ -53,6 +54,13 @@ fn extend_instance(env: &Env) {
         .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_EXTEND_TO);
 }
 
+fn admin(env: &Env) -> Address {
+    env.storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .expect("the constructor sets the admin")
+}
+
 #[contract]
 pub struct CertificateContract;
 
@@ -67,16 +75,19 @@ impl CertificateContract {
         extend_instance(&env);
     }
 
+    /// Replace the contract's code with already-uploaded wasm `new_wasm_hash`,
+    /// keeping its address and storage (the admin and every certificate).
+    /// Admin only. Upload the new wasm first with `stellar contract upload`.
+    pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        admin(&env).require_auth();
+        env.deployer().update_current_contract_wasm(new_wasm_hash);
+    }
+
     /// Mint a completion certificate for `learner` on `course`. Requires the
     /// admin's authorization — the platform verifies course completion
     /// off-chain and signs this on the learner's behalf.
     pub fn mint_certificate(env: Env, learner: Address, course: Symbol) -> Result<(), Error> {
-        let admin: Address = env
-            .storage()
-            .instance()
-            .get(&DataKey::Admin)
-            .expect("the constructor sets the admin");
-        admin.require_auth();
+        admin(&env).require_auth();
 
         let key = DataKey::Cert(learner.clone(), course.clone());
         if env.storage().persistent().has(&key) {
