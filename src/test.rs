@@ -245,3 +245,24 @@ fn mint_tops_up_the_instance_ttl() {
 
     assert_eq!(instance_ttl(&env, &client), INSTANCE_EXTEND_TO);
 }
+
+#[test]
+fn certificate_records_when_it_was_issued() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, client) = setup(&env);
+    env.ledger().with_mut(|li| li.timestamp = 1_765_000_000);
+    let learner = Address::generate(&env);
+    let course = Symbol::new(&env, "beginner");
+
+    client.mint_certificate(&learner, &course);
+
+    assert_eq!(
+        client.get_certificate(&learner, &course),
+        Some(Certificate {
+            learner,
+            course,
+            issued_at: 1_765_000_000,
+        })
+    );
+}
