@@ -89,3 +89,7 @@ Any change to the deployed contract needs explicit discussion in the PR first. A
 1. Update the deployed-instance details above.
 2. If the public interface changed, regenerate the TypeScript client in sorolearn-backend (`src/certificate-client.ts`; see that repo's README).
 3. Set `CERTIFICATE_CONTRACT_ID` on the backend if the contract ID changed.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Released under the [MIT License](LICENSE).
