@@ -326,3 +326,22 @@ fn upgrade_to_unknown_code_fails() {
 
     assert!(client.try_upgrade(&missing).is_err());
 }
+
+/// Reads must not need the admin: the backend answers status checks with a
+/// client that has no account or signer at all.
+#[test]
+fn reads_need_no_authorization() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, client) = setup(&env);
+    let learner = Address::generate(&env);
+    let course = Symbol::new(&env, "beginner");
+    client.mint_certificate(&learner, &course);
+
+    // Drop every mocked authorization before reading.
+    env.mock_auths(&[]);
+
+    assert!(client.has_certificate(&learner, &course));
+    assert!(client.get_certificate(&learner, &course).is_some());
+    assert!(env.auths().is_empty());
+}
