@@ -345,3 +345,23 @@ fn reads_need_no_authorization() {
     assert!(client.get_certificate(&learner, &course).is_some());
     assert!(env.auths().is_empty());
 }
+
+/// Indexers follow `mint` events to find certificates, so a mint that is
+/// rejected must not look like one that happened.
+#[test]
+fn rejected_duplicate_mint_publishes_no_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, client) = setup(&env);
+    let learner = Address::generate(&env);
+    let course = Symbol::new(&env, "beginner");
+
+    client.mint_certificate(&learner, &course);
+    assert_eq!(env.events().all().events().len(), 1);
+
+    assert_eq!(
+        client.try_mint_certificate(&learner, &course),
+        Err(Ok(Error::AlreadyMinted))
+    );
+    assert_eq!(env.events().all().events().len(), 0);
+}
